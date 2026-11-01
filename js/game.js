@@ -297,15 +297,7 @@ const Game = {
         Engine.flash('white', 0.5);
         Audio.levelComplete();
         Player.finish(!!Level.maps[this.currentLevel].tent);
-
-        // Save progress
-        this.totalDeaths += Player.deathCount;
-        this.totalGems += Level.collectedCount;
-        const rec = this.levelRecord(this.currentLevel);
-        rec.complete = true;
-        if (rec.bestDeaths === -1 || Player.deathCount < rec.bestDeaths) rec.bestDeaths = Player.deathCount;
-        rec.gems = Math.max(rec.gems, Level.collectedCount);
-        this.writeSave();
+        this.recordLevelDone();
 
         if (Level.maps[this.currentLevel].tent) {
           // Cinematic finale: confetti swallow, then level complete.
@@ -360,6 +352,17 @@ const Game = {
       Player.deathCount = 0;
       this.levelTimer = 0;
     }
+  },
+
+  // Save progress for the level just beaten.
+  recordLevelDone() {
+    this.totalDeaths += Player.deathCount;
+    this.totalGems += Level.collectedCount;
+    const rec = this.levelRecord(this.currentLevel);
+    rec.complete = true;
+    if (rec.bestDeaths === -1 || Player.deathCount < rec.bestDeaths) rec.bestDeaths = Player.deathCount;
+    rec.gems = Math.max(rec.gems, Level.collectedCount);
+    this.writeSave();
   },
 
   // ── LEVEL COMPLETE ──
@@ -910,7 +913,7 @@ const Game = {
 
     ctx.fillStyle = Tokens.color.ink;
     ctx.font = Tokens.font.serif;
-    ctx.fillText('You escaped Clown City', cx, cy - 22);
+    ctx.fillText('Clown City has a new assistant manager', cx, cy - 22);
 
     // Stats + prompt, enlarged on phones (anchored under the subtitle so the
     // bigger block grows downward, away from the title).
