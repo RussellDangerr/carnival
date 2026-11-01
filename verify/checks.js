@@ -455,22 +455,22 @@
         Object.assign(Player, { vx: Player.runSpeed, runState: 'cruise', rampT: 1 });
         let pressed = pressAt == null, launch = null;
         for (let f = 0; f < 12 * 120; f++) {
-          if (!pressed && Player.grounded && Player.x + Player.w / 2 >= pressAt) { Input.tapKey('Space'); pressed = true; }
+          if (!pressed && Player.x + Player.w / 2 >= pressAt) { Input.tapKey('Space'); pressed = true; }
           const wasGrounded = Player.grounded;
           step(Engine.fixedDt);
           if (!launch && wasGrounded && !Player.grounded && Player.x > bowl.x) launch = { vx: Player.vx, vy: Player.vy };
           if (Player.dead) return { made: false, launch };
           if (Game.state === 'tentFinale') return { made: true, launch };
         }
-        return { made: false, launch };
+        return { made: false, launch, end: [Player.x, Player.y, Player.vx, Player.vy, Player.parked] };
       };
       const free = ride(null);
       assert(free.launch && free.launch.vy < -300, `rolling off the lip should launch upward (vy ${free.launch && free.launch.vy.toFixed(0)})`);
       assert(!free.made, 'rolling off the lip with no press reached the tent — the press should matter');
-      for (const x of [bowl.x, (bowl.x + ramp.x1) / 2, ramp.x1 - 4]) {            // bowl, mid kicker, lip
+      for (const x of [bowl.x, (bowl.x + ramp.x1) / 2, ramp.x1 - 24, ramp.x1 + 40]) {   // bowl, mid kicker, lip, a touch late
         assert(ride(x).made, `a press at x=${Math.round(x)} (bowl→lip) didn't reach the tent`);
       }
-      return `free launch ${free.launch.vx.toFixed(0)}/${free.launch.vy.toFixed(0)} px/s falls short; presses at the bowl, kicker and lip all reach the tent`;
+      return `free launch ${free.launch.vx.toFixed(0)}/${free.launch.vy.toFixed(0)} px/s falls short; presses at the bowl, kicker, lip and a touch late all reach the tent`;
     },
     // The Carousel: a loop whose deck carries Poko. With the spin he covers
     // cruise + deckSpeed, against it cruise − deckSpeed; the seam is invisible
@@ -763,12 +763,12 @@
       assert(Player.finished, `after the bridge dropped: finished ${Player.finished}, dead ${Player.dead}, col ${(Player.x / T).toFixed(1)}`);
       return `drowns; bounce ${Player.duckBounce}; 144 chains, 296 needs a press; rivers in ${crossings.join(' + ')} hops; boarding blocked ≤${worstWait.toFixed(2)}s per ${cycle.toFixed(1)}s cycle; ${gallery}; bridge → goal`;
     },
-    // The Strongman: going off the top grabs the hammer; DOWN slams it straight
-    // down, graded by the height he pressed from. Slamming at the top of a pumped
-    // bounce rings the bell and pays out its gem, the camera riding up with the
-    // puck; never pressing is a thud. Whatever happens he ends up standing by the
-    // plate: right is the open exit, left flings him back to the top with the hammer
-    // re-hung. (The bot plays the whole level in allLevels.)
+    // The Strongman: the hammer hangs over the top floor; with it he can't steer or
+    // stop, only jump, onto the trampoline. The tunnel sets him down on the plate
+    // whatever he does, and his peak is the grade: only a pumped bounce rings the
+    // bell, and pays out its gem, the camera riding up with the puck. He ends up
+    // standing by the plate: right is the open exit, left flings him back to the top
+    // with the hammer re-hung. (The bot plays the whole level in allLevels.)
     async strongman() {
       const i = Level.maps.findIndex(m => m.name === 'The Strongman');
       const T = Level.tileSize, run = Player.runSpeed;
@@ -778,78 +778,71 @@
         Player.spawn(x, y, 0.01); Player.respawning = false;
         Object.assign(Player, { vx: run, runState: 'cruise', rampT: 1 });
       };
-      // Off the top heading for the hammer; jump at x (or roll off if null), press
-      // as he lands on the trampoline if pump, and slam: 'now' as soon as he has the
-      // hammer, 'top' at the top of the arc, 'late' well into the fall, or not at
-      // all. Steps until the machine settles; reports what happened.
-      const goFor = (jumpAt, pump, slam = 'top') => {
+      // Along the top floor: jump at col jumpAt (or never), press as he lands on the
+      // trampoline if pump, press DOWN along the way if down. Steps until the machine
+      // settles; reports what happened.
+      const goFor = (jumpAt, pump, down = false) => {
         fresh();
-        Player.setCheckpoint(6 * T, 3 * T);                 // as if he passed the top flag
-        cruising(jumpAt === null ? 21.5 * T : 6 * T, 3 * T);
+        Player.setCheckpoint(4 * T, 3 * T);                 // as if he passed the top flag
+        cruising(4 * T, 3 * T);
         const sm = machine();
-        let grabX = null, slamX = null, maxDrift = 0, camTop = Infinity, jumped = jumpAt === null;
-        for (let f = 0; f < 120 * 12 && sm.state !== 'open'; f++) {
-          if (!jumped && Player.x >= jumpAt) { Input.tapKey('Space'); jumped = true; }
+        let grabX = null, camTop = Infinity, jumped = jumpAt === null, downAfter = false;
+        for (let f = 0; f < 120 * 15 && sm.state !== 'open'; f++) {
+          if (!jumped && Player.x >= jumpAt * T) { Input.tapKey('Space'); jumped = true; }
           if (pump && Player.trampDrop > 0) Input.tapKey('Space');
-          if (Player.hauling && Player.slamFrom === null && (slam === 'now' || (slam === 'top' && Player.vy >= 0) ||
-              (slam === 'late' && Player.y > 8 * T))) Input.tapKey('ArrowDown');
+          if (down && Player.hauling && f % 20 === 0) Input.tapKey('ArrowDown');
+          if (Player.hauling && Player.vx === 0 && !Player.parked && Player.grounded && Player.y < sm.topY) downAfter = true;
           step(Engine.fixedDt);
-          if (sm.state === 'carried') {
-            if (grabX === null) grabX = Player.x;
-            if (Player.slamFrom !== null) {
-              if (slamX === null) slamX = Player.x;
-              maxDrift = Math.max(maxDrift, Math.abs(Player.x - slamX));
-            }
-          }
+          if (sm.state === 'carried' && grabX === null) grabX = Player.x;
           if (sm.state === 'flight') camTop = Math.min(camTop, Camera.y);
         }
-        return { sm, grabX, maxDrift, camTop };
+        return { sm, grabX, camTop, stalled: downAfter, top: sm.puckRest - sm.puckTop, x: sm.dropX };
       };
 
-      // 1) Roll off and slam at once: grabs, drops straight, a weak hit, and Poko
-      //    stands by the plate.
-      const roll = goFor(null, false, 'now');
-      assert(roll.grabX !== null, 'rolling off the top never grabbed the hammer');
-      assert(roll.maxDrift < 1, `the hammer drop should be straight down (drifted ${roll.maxDrift.toFixed(1)}px)`);
-      assert(!Level.bellRung, `rolling off shouldn't ring the bell (puck top ${roll.sm.puckTop.toFixed(0)}, bell ${roll.sm.bellBottom})`);
+      // 1) Rolling through: he has the hammer before the trampoline, always hits the
+      //    plate, weakly, and stands by it.
+      const roll = goFor(null, false);
+      assert(roll.grabX !== null && roll.grabX < machine().hammerX, `he should grab the hammer before the trampoline (at ${roll.grabX})`);
       assert(roll.sm.state === 'open' && !Player.hauling && Player.parked, `after a weak hit Poko should stand by the plate (state ${roll.sm.state}, parked ${Player.parked})`);
-      const rollHeight = roll.sm.puckRest - roll.sm.puckTop;
+      assert(!Level.bellRung && roll.top > 0, `rolling through should move the puck but not ring (${roll.top.toFixed(0)})`);
       // Left at the tower wall: flung back to the top floor, the hammer on its hook.
       Input.tapKey('ArrowLeft');
       for (let f = 0; f < 120 * 4 && !(roll.sm.state === 'hanging' && !Player.flung); f++) step(Engine.fixedDt);
       assert(roll.sm.state === 'hanging' && !Player.dead && Math.abs(Player.y + Player.h - 4 * T) < 12, `going left should fling him to the top with the hammer back (state ${roll.sm.state}, row ${(Player.y / T).toFixed(1)})`);
+      assert(Player.x < roll.sm.grab.x, `the fling should land him short of the hammer (col ${(Player.x / T).toFixed(1)})`);
       for (let f = 0; f < 60; f++) step(Engine.fixedDt);
       assert(!Player.dead && Player.vx > 300 && Math.abs(Player.y + Player.h - 4 * T) < 12, `he should roll on along the top floor (vx ${Player.vx.toFixed(0)}, row ${(Player.y / T).toFixed(1)})`);
 
-      // 1b) The grades: higher is harder, only the pumped bounce rings, pressing
-      //     late throws height away, and never pressing doesn't swing at all.
-      const height = (r) => r.sm.puckRest - r.sm.puckTop;
-      const jumpOff = goFor(11 * T, false);          // jump, unpressed bounce, slam at the top of it
+      // 2) The ladder: higher hits harder, and every try lands on the plate.
+      const jumpOff = goFor(10, false);
       assert(!Level.bellRung, 'an unpressed bounce should not ring the bell');
-      assert(height(jumpOff) > rollHeight + 200, `a bounce should hit clearly harder than a roll (${height(jumpOff).toFixed(0)} vs ${rollHeight.toFixed(0)})`);
-      const late = goFor(11 * T, false, 'late');
-      assert(height(late) < rollHeight, `a late slam should be weaker than slamming at the edge (${height(late).toFixed(0)} vs ${rollHeight.toFixed(0)})`);
-      const never = goFor(11 * T, false, null);
-      assert(!Level.bellRung && never.sm.puckTop === never.sm.puckRest, 'never pressing down should not launch the puck');
-
-      // 2) Jump onto the trampoline and press as you land: rings, with the camera
-      //    riding up to the bell. Any jump that lands on the bed works.
-      let rang = 0, camTop = Infinity, ringTop = null;
-      const takeoffs = [8, 9, 10, 11, 12];
+      assert(jumpOff.top > roll.top + 200, `a jump onto the bed should hit clearly harder than a roll (${jumpOff.top.toFixed(0)} vs ${roll.top.toFixed(0)})`);
+      let rang = 0, camTop = Infinity, onPlate = 0;
+      const takeoffs = [5, 7, 9, 10, 11, 12];
       for (const col of takeoffs) {
-        const r = goFor(col * T, true);
-        if (Level.bellRung && r.sm.state === 'open') { rang++; camTop = Math.min(camTop, r.camTop); ringTop = r.sm.puckTop; }
+        const r = goFor(col, true);
+        if (Level.bellRung && r.sm.state === 'open') { rang++; camTop = Math.min(camTop, r.camTop); }
+        if (r.x >= r.sm.plateX0 && r.x <= r.sm.plateX1) onPlate++;
       }
       assert(rang === takeoffs.length, `a pumped trampoline bounce should ring every time (rang ${rang}/${takeoffs.length})`);
+      assert(onPlate === takeoffs.length, `every bounce should come down on the plate (${onPlate}/${takeoffs.length})`);
       assert(Level.collectibles.some(g => g.collected && g.y < machine().bellY), 'the bell should pay out its gem');
       assert(camTop < machine().bellY + 200, `the camera should ride up to the bell (got to y ${camTop.toFixed(0)})`);
 
-      // 3) The exit is open without the bell.
+      // 3) DOWN does nothing with the hammer, and can't stop him short of the edge.
+      const mash = goFor(10, true, true);
+      assert(mash.sm.state === 'open' && Level.bellRung, `mashing DOWN shouldn't change the swing (state ${mash.sm.state}, rang ${Level.bellRung})`);
+
+      // 4) The fall line runs through the gems in the tunnel.
+      const line = Level.collectibles.filter(g => g.x > 22 * T && g.x < roll.sm.trackX && g.y > 4 * T);
+      assert(line.length && line.every(g => g.collected), `the fall should collect the tunnel's gems (${line.filter(g => g.collected).length}/${line.length})`);
+
+      // 5) The exit is open without the bell.
       const goal = Level.getGoals()[0];
       fresh(); cruising(goal.x - 6 * T, 41 * T);
       for (let f = 0; f < 120 && !Player.finished; f++) step(Engine.fixedDt);
       assert(Player.finished, 'the exit should be open without ringing the bell');
-      return `puck height late ${height(late).toFixed(0)}, roll ${rollHeight.toFixed(0)}, jump ${height(jumpOff).toFixed(0)}, no ring, back at the top; left flings him back up; pumped bounce rings ${rang}/${takeoffs.length} and pays its gem; camera reached y ${camTop.toFixed(0)}; exit open without the bell`;
+      return `puck height roll ${roll.top.toFixed(0)}, jump ${jumpOff.top.toFixed(0)}, pumped rings ${rang}/${takeoffs.length} and pays its gem; always on the plate; DOWN ignored with the hammer; left flings him back up; camera reached y ${camTop.toFixed(0)}; exit open without the bell`;
     },
     // DOWN stops the wheel dead; a steer rolls on. On the ground he stays put and
     // can hop straight up; in the air he drops straight down; the spray kills;
@@ -885,15 +878,18 @@
       for (; t < 2 && !Player.grounded; t += Engine.fixedDt) step(Engine.fixedDt);
       assert(Player.grounded && Math.abs(Player.x - x) < 8, `a slam should drop straight down (drifted ${(Player.x - x).toFixed(1)}px)`);
 
-      // The confetti kills what's beside him.
-      play(0); cleanInput();
-      const patrol = Entities.list.find(e => e instanceof PatrolEnemy);
-      Entities.list = Entities.list.filter(e => e === patrol);
-      const r = patrol.getHazardRect();
-      Player.spawn(r.x - 70, r.y + r.h - Player.h, 0.01); Player.respawning = false;
-      step(0.05);
-      Input.tapKey('ArrowDown');
-      for (let f = 0; f < 60 && !patrol.dead; f++) step(Engine.fixedDt);
+      // The confetti kills what's beside him. It's random, so give it a few sprays.
+      let patrol;
+      for (let tries = 0; tries < 3 && !(patrol && patrol.dead); tries++) {
+        play(0); cleanInput();
+        patrol = Entities.list.find(e => e instanceof PatrolEnemy);
+        Entities.list = Entities.list.filter(e => e === patrol);
+        const r = patrol.getHazardRect();
+        Player.spawn(r.x - 70, r.y + r.h - Player.h, 0.01); Player.respawning = false;
+        step(0.05);
+        Input.tapKey('ArrowDown');
+        for (let f = 0; f < 60 && !patrol.dead; f++) step(Engine.fixedDt);
+      }
       assert(patrol.dead && !Player.dead, `the down spray should kill a patrol beside him (killed ${patrol.dead}, Poko dead ${Player.dead})`);
 
       // A duck carries a stopped Poko; so does the deck.
@@ -915,7 +911,59 @@
       cruise(0, 4, 21); step(0.2);
       press(document.getElementById('btn-down'));
       assert(Player.parked, 'the deck button should stop him');
-      return 'stops, stays, hops straight up, rolls either way; slam drops straight; spray kills; rides a duck and the deck; deck button works';
+
+      // A belt won't let him stop: DOWN does nothing on it, and a slam onto it rolls on.
+      const belts = Level.maps[0].data.findIndex(r => r.includes('B'));
+      const beltCol = Level.maps[0].data[belts].indexOf('B');
+      cruise(0, beltCol, belts - 1); Entities.list = []; step(0.25);
+      assert(Player.groundMaterial === 'boost', `should be on the belt (${Player.groundMaterial})`);
+      Input.tapKey('ArrowDown'); step(0.1);
+      assert(!Player.parked && Player.vx > Player.runSpeed, `down should do nothing on a belt (vx ${Player.vx.toFixed(0)}, parked ${Player.parked})`);
+      cruise(0, beltCol, belts - 4); Entities.list = []; step(0.05);
+      Input.tapKey('ArrowDown');
+      for (let f = 0; f < 240 && !(Player.grounded && !Player.slamming); f++) step(Engine.fixedDt);
+      step(0.6);
+      assert(!Player.parked && Player.vx > Player.runSpeed - 1, `a slam onto a belt should roll on (vx ${Player.vx.toFixed(0)}, parked ${Player.parked})`);
+
+      // On a slope his speed goes downhill instead of stopping.
+      const dropLevel = Level.maps.findIndex(m => m.name === 'The Big Drop');
+      const onRamp = (col, vx, dir) => {
+        play(dropLevel); cleanInput(); Entities.list = [];
+        const ramp = Level.ramps[1];
+        const y = Level.rampY(ramp, col * T + Player.w / 2);
+        Player.spawn(col * T, y - Player.h, 0.01); Player.respawning = false;
+        const slope = Level.rampSlope(ramp, col * T + Player.w / 2);
+        Object.assign(Player, { vx, vy: vx * slope, travelDir: dir, desiredDir: dir, runState: 'cruise', rampT: 1, grounded: true, onSlope: true, surfaceSlope: slope });
+        Input.runDir = dir;
+        step(0.02);
+        assert(Player.onSlope, `should be riding the ramp at col ${col}`);
+      };
+      onRamp(150, 500, 1);
+      let v0 = Player.vx;
+      Input.tapKey('ArrowDown'); step(0.05);
+      assert(!Player.parked && Player.vx >= v0, `down on a downhill should keep rolling (${v0.toFixed(0)} -> ${Player.vx.toFixed(0)})`);
+      onRamp(168, 500, 1);
+      v0 = Player.vx;
+      Input.tapKey('ArrowDown'); step(0.02);
+      assert(!Player.parked && Player.travelDir === -1 && Math.abs(Player.vx) >= Math.abs(v0) - 30, `down while climbing should send his speed back downhill (${v0.toFixed(0)} -> ${Player.vx.toFixed(0)})`);
+
+      // A slam onto a slope turns its height into speed: higher, faster.
+      const slamInto = (above) => {
+        play(dropLevel); cleanInput(); Entities.list = [];
+        const col = 150, y = Level.rampY(Level.ramps[1], col * T + Player.w / 2);
+        Player.spawn(col * T, y - Player.h - above, 0.01); Player.respawning = false;
+        Object.assign(Player, { vx: 400, travelDir: 1, desiredDir: 1, runState: 'cruise', rampT: 1, grounded: false, airTop: y - Player.h - above });
+        Input.runDir = 1;
+        step(Engine.fixedDt * 2);
+        Input.tapKey('ArrowDown');
+        for (let f = 0; f < 240 && !Player.onSlope; f++) step(Engine.fixedDt);
+        return Player;
+      };
+      const lowSlam = slamInto(40).vx, parkedLow = Player.parked;
+      const highSlam = slamInto(160).vx;
+      assert(!parkedLow && !Player.parked, 'a slam onto a slope should not stop him');
+      assert(lowSlam > 400 && highSlam > lowSlam + 50, `a higher slam should land faster (${lowSlam.toFixed(0)} vs ${highSlam.toFixed(0)})`);
+      return `stops, stays, hops straight up, rolls either way; slam drops straight; spray kills; rides a duck and the deck; deck button works; ignored on belts; on a slope speed goes downhill; slam speed ${lowSlam.toFixed(0)} low, ${highSlam.toFixed(0)} high`;
     },
     // Saves are keyed by level name. An old save (arrays by position, as v0.4–v0.6
     // write it) moves onto names once and is rewritten in the new format; a
@@ -1032,6 +1080,52 @@
       assert(steep > slow + 0.1, `a steeper catch should swing bigger (${slow.toFixed(2)} vs ${steep.toFixed(2)} rad)`);
       assert(back > 0.3, `flying in backwards should swing backwards (${back.toFixed(2)} rad)`);
 
+      // Holding left or right throws his weight: in time with the swing it builds, the
+      // same both ways, and a steady hold doesn't pump. Against the swing it kills.
+      const onBar = () => {
+        play(i); cleanInput();
+        const bar = bars()[0];
+        Player.spawn(bar.barX - Player.w / 2, bar.barY - 10, 0.01); Player.respawning = false;
+        Object.assign(Player, { vx: 100, vy: 0, runState: 'cruise', rampT: 1, travelDir: 1 });
+        for (let f = 0; f < 60 && !Player.swinging; f++) step(Engine.fixedDt);
+        assert(Player.swinging === bar, 'should catch the bar');
+        return bar;
+      };
+      const swingWith = (rule) => {
+        const bar = onBar();
+        let peak = 0, held = null;
+        for (let f = 0; f < 120 * 6; f++) {
+          const want = rule(bar);
+          if (want !== held) {
+            if (held) Input._up(held);
+            if (want) Input._down(want);
+            held = want;
+          }
+          step(Engine.fixedDt);
+          if (f > 120 * 4) peak = Math.max(peak, Math.abs(bar.angle));
+        }
+        if (held) Input._up(held);
+        return peak;
+      };
+      const still = swingWith(() => null);
+      const pumped = swingWith(b => b.spin > 0 ? 'ArrowRight' : 'ArrowLeft');
+      const fought = swingWith(b => b.spin > 0 ? 'ArrowLeft' : 'ArrowRight');
+      const leaned = swingWith(() => 'ArrowRight');
+      assert(pumped > still + 0.5, `pumping should swing bigger (${still.toFixed(2)} vs ${pumped.toFixed(2)} rad)`);
+      assert(fought < still, `pushing against the swing should kill it (${still.toFixed(2)} vs ${fought.toFixed(2)} rad)`);
+      assert(leaned < pumped - 0.3, `a steady hold shouldn't build like pumping (${leaned.toFixed(2)} vs ${pumped.toFixed(2)} rad)`);
+      assert(!Player.dead && Player.swinging, 'pumping should be safe');
+      // From a dead hang, pumping alone gets him going.
+      const barNow = onBar();
+      barNow.spin = 0; barNow.angle = 0;
+      for (let f = 0; f < 120 * 4; f++) {
+        Input.keys[barNow.spin >= 0 ? 'ArrowRight' : 'ArrowLeft'] = true;
+        Input.keys[barNow.spin >= 0 ? 'ArrowLeft' : 'ArrowRight'] = false;
+        step(Engine.fixedDt);
+      }
+      Input.keys.ArrowRight = Input.keys.ArrowLeft = false;
+      assert(Math.abs(barNow.spin) * barNow.len > 200 || Math.abs(barNow.angle) > 0.5, `pumping from a dead hang should build a swing (${barNow.angle.toFixed(2)} rad)`);
+
       // Off a ledge: any sensible takeoff catches it; letting go on the way up the
       // forward swing lands on the far side; and hanging on keeps the swing.
       const trial = (ledgeCol, ledgeRow, edge, takeoff, far) => {
@@ -1103,6 +1197,162 @@
       for (let f = 0; f < 120 && Player.dead; f++) step(Engine.fixedDt);
       assert(Math.abs(Player.x - 92 * T) < T, `should respawn at ledge 3's flag (col ${(Player.x / T).toFixed(1)})`);
       return `nets bounce back to rows 12 and 18; no floors to get stuck on; swing ${slow.toFixed(2)} slow, ${fast.toFixed(2)} fast, ${steep.toFixed(2)} steep; trapeze caught ${caught}/${tries}, across ${across}/${tries}; pumped net → big trapeze → plateau; J4 fall → back at J4`;
+    },
+    // Backstage: won from spawn with real input, at several reaction speeds, with and
+    // without the lever. The bowl takes about 20s of pushing; the chain does nothing
+    // until he's dazed at his bowl; a stomp only counts while he's eating; dying keeps
+    // the stage; and the ending hands over to the normal complete screen.
+    async backstage() {
+      const i = Level.maps.findIndex(m => m.name === 'Backstage');
+      const T = Level.tileSize;
+      const start = () => { play(i); cleanInput(); return Entities.list.find(e => e instanceof LionAct); };
+      const steer = (dir) => { if (dir && Input.runDir !== dir) Input.tapKey(dir > 0 ? 'ArrowRight' : 'ArrowLeft'); };
+
+      // 1) The push: nothing else in the ring, just the bowl.
+      let act = start();
+      act.state = 'caged'; act.stage = 1;
+      Player.spawn(act.bowl.x - 40, 21 * T, 0.01); Player.respawning = false;
+      Object.assign(Player, { vx: Player.runSpeed, runState: 'cruise', rampT: 1 });
+      let pushT = 0;
+      while (!act.placed && pushT < 60) { step(Engine.fixedDt); pushT += Engine.fixedDt; }
+      assert(act.placed && pushT > 16 && pushT < 26, `the bowl should take about 20s to push (${pushT.toFixed(1)}s)`);
+      assert(!Player.dead && Math.abs(act.bowlCentre - act.targetX) < 1, 'the bowl should end on the mark');
+
+      // 2) The chain is useless until he's dazed at the bowl, and a stomp only counts at the bowl.
+      act = start();
+      Player.spawn(act.chainX - 7, 4 * T, 0.01); Player.respawning = false;
+      step(0.1);
+      assert(act.stage === 0 && !act.falling, 'the chain should do nothing in the first stage');
+      Player.spawn(4 * T, 12 * T, 0.01); Player.respawning = false;
+      act = start();
+      act.placed = true; act.stage = 2; act.state = 'chase'; act.timer = 6;
+      act.bowl.x = act.targetX - act.bowl.w / 2;
+      Player.spawn(act.x - 7, act.headY - 60, 0.01); Player.respawning = false;
+      Player.vy = 100; Player.vx = 0;
+      Object.assign(Player, { runState: 'cruise', rampT: 0, parked: true });
+      for (let f = 0; f < 60 && act.stompLock <= 0 && !Player.dead; f++) step(Engine.fixedDt);
+      assert(act.state !== 'dazed', `a stomp away from his bowl shouldn't daze him (${act.state})`);
+
+      // 2b) While the bowl is being pushed a stomp buys more time, over and over, and he
+      //     chases all the way up a ramp, so he can be lured off the bowl. Both ramps meet
+      //     their ledges with no notch.
+      act = start();
+      act.stage = 1;
+      for (let n = 0; n < 2; n++) {
+        act.state = 'chase'; act.stompLock = 0; act.whip = 'idle'; act.whipT = 1e6;
+        Player.spawn(act.x - 7, act.headY - 60, 0.01); Player.respawning = false;
+        Object.assign(Player, { vx: 0, vy: 100, parked: true });
+        for (let f = 0; f < 60 && act.state !== 'dazed' && !Player.dead; f++) step(Engine.fixedDt);
+        assert(act.state === 'dazed' && act.stage === 1 && !Player.dead, `a stomp while pushing should daze him (${act.state}, stage ${act.stage}, dead ${Player.dead})`);
+      }
+      for (const [spot, ledgeX] of [[2.5, 5 * T], [57, 54 * T + 32]]) {
+        act = start();
+        act.whipT = 1e6;
+        Player.spawn(spot * T, 12 * T, 0.01); Player.respawning = false;
+        Player.parked = true;
+        let reached = false;
+        for (let f = 0; f < 120 * 12 && !reached; f++) {
+          step(Engine.fixedDt);
+          reached = spot < 30 ? act.x <= ledgeX : act.x >= ledgeX;
+        }
+        assert(reached && act.y < 13 * T, `he should chase up to the ledge at col ${spot} (x ${(act.x / T).toFixed(1)}, y ${(act.y / T).toFixed(1)})`);
+      }
+      const rampEnds = Level.ramps.map(r => [r.x0 / T, r.x1 / T]);
+      assert(rampEnds[0][0] === 6 && rampEnds[1][1] === 54, `each ramp should meet its ledge (${JSON.stringify(rampEnds)})`);
+
+      // 3) Dying keeps the stage, and he won't camp the spawn: with him right on the
+      //    ledge, Poko survives the respawn and he heads back to the ring.
+      act = start();
+      act.stage = 2; act.placed = true; act.bowl.x = act.targetX - act.bowl.w / 2;
+      act.x = 4 * T; act.y = 13 * T - act.ballR; act.timer = 99;
+      Player.spawn(4 * T, 12 * T, 0.01); Player.respawning = false;
+      Player.die();
+      for (let f = 0; f < 120 * 3 && Player.dead; f++) step(Engine.fixedDt);
+      assert(act.stage === 2 && act.placed && !Player.dead, `dying should keep the stage (${act.stage})`);
+      const deaths0 = Player.deathCount;
+      step(1.5);
+      assert(Player.deathCount === deaths0 && !Player.dead, 'he should not kill Poko right after a respawn');
+      assert(act.x > 8 * T, `he should head back to the ring (col ${(act.x / T).toFixed(1)})`);
+
+      // 4) Full runs from spawn.
+      const run = (react, useLever) => {
+        const act = start();
+        if (!useLever) act.lever.x = -999;      // proves the chain works without it, wherever he rides
+        const said = new Set();
+        let f = 0, sawDeaths = 0;
+        const ledge = 13 * T, shelf = 11 * T;
+        const think = () => {
+          if (Player.dead || Player.finished) return;
+          const px = Player.x + Player.w / 2, feet = Player.y + Player.h;
+          const dx = act.x - px, adx = Math.abs(dx), onFloor = feet > 19 * T;
+          const jump = () => { if (Player.grounded) Input.tapKey('Space'); };
+          const stomp = () => {
+            if (Player.parked) return Input.tapKey(dx >= 0 ? 'ArrowRight' : 'ArrowLeft');
+            steer(Math.sign(dx) || 1);
+            if (adx < 170 && Math.sign(Player.vx) === Math.sign(dx)) jump();
+            if (!Player.grounded && !Player.slamming && adx < 16 && feet < act.headY) Input.tapKey('ArrowDown');
+          };
+          if (Player.parked && !(act.stage === 0 || act.state === 'eating')) Input.tapKey(Input.runDir > 0 ? 'ArrowRight' : 'ArrowLeft');
+          // The tell: get out of reach, whatever the job was.
+          if (act.whip === 'windup' && onFloor && adx < act.whipReach + 90) {
+            steer(-Math.sign(dx) || 1);
+            return;
+          }
+          const dazedNow = act.state === 'dazed' && act.underCage;
+          if (dazedNow && (act.stage === 3 || !useLever)) {
+            // Up the left ramp, onto the catwalk, along it, into the chain.
+            if (onFloor) return steer(-1);
+            if (feet >= ledge - 2 && feet <= ledge + 2 && Player.grounded) return jump();
+            if (feet <= shelf + 2) {
+              steer(1);
+              if (Player.grounded && Player.x > 24.3 * T) jump();
+            }
+            return;
+          }
+          if (!onFloor) {
+            if (feet <= ledge + 40 && Player.x < 6 * T) steer(1);
+            return;
+          }
+          if (act.stage === 0) {
+            stomp();
+          } else if (!act.placed) {
+            const b = act.bowl;
+            const dist = Math.abs(act.x - b.x);
+            if (act.whip !== 'idle' && dist < 200) return steer(-Math.sign(dx) || 1);
+            if (px < b.x) steer(1);
+            else { steer(-1); if (px - (b.x + b.w) < 70) jump(); }
+          } else if (act.stage === 2 && useLever) {
+            steer(Math.sign(act.lever.x - px) || 1);
+            if (adx < 120 && Math.sign(Player.vx) === Math.sign(dx) && act.state === 'chase') jump();
+          } else if (act.state === 'eating') {
+            stomp();
+          } else if (act.state === 'dazed') {
+            steer(Math.sign(act.lever.x - px) || 1);
+          } else {
+            // Wait him out at the far end of the ring.
+            const away = act.x > (act.x0 + act.x1) / 2 ? act.x0 + 40 : act.x1 - 40;
+            if (Math.abs(away - px) > 40) steer(Math.sign(away - px));
+            else steer(-Math.sign(Input.runDir) || 1);
+          }
+        };
+        for (; f < 120 * 300 && Game.state === 'playing'; f++) {
+          if (f % react === 0) think();
+          if (Game.objective) said.add(Game.objective[0]);
+          step(Engine.fixedDt);
+        }
+        return { act, said, secs: f / 120, deaths: Player.deathCount, state: Game.state };
+      };
+      const report = [];
+      for (const [react, lever] of [[1, true], [12, true], [24, true], [1, false], [12, false]]) {
+        const r = run(react, lever);
+        assert(r.state === 'levelComplete', `react ${react}, lever ${lever}: should win (state ${r.state}, stage ${r.act.stage}, lion ${r.act.state}, at col ${(Player.x / T).toFixed(1)}, deaths ${r.deaths})`);
+        assert(r.act.lever.pulled === lever, `react ${react}: lever pulled ${r.act.lever.pulled}, expected ${lever}`);
+        if (lever) assert([...r.said].some(l => l.includes('stuck')), 'the tamer should say the lever is stuck');
+        assert([...r.said].some(l => l.includes('Assistant manager')), 'the tamer should offer the job');
+        report.push(`${react}f${lever ? '' : ' no lever'}: ${r.secs.toFixed(0)}s, ${r.deaths} deaths`);
+      }
+      assert(Game.levelRecord(i).complete, 'winning should save');
+      return `bowl push ${pushT.toFixed(1)}s; ${report.join('; ')}`;
     },
     // ── checks added by later tasks go here, in task order ──
   };

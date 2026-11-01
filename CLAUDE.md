@@ -56,7 +56,7 @@ in a browser to run; deployed live at clowncity.russelldangerr.com (main → Clo
 - `js/controls.js` — DOM UI: the deck (◀ ▶ JUMP pause), the floating pause button
   (touch, sideways) and the pause menu, all wired as virtual keys; `update()` syncs the
   DOM to `Game.state`.
-- `js/level.js` — 5 levels, in order (each pairs two elements; spec in
+- `js/level.js` — 6 levels, in order (each pairs two elements; spec in
   `docs/superpowers/specs/2026-10-25-circus-lineup-design.md`):
   1. **The Big Top** (circus, 211 wide — the intro: the old Big Top up to its col 107 —
      pit, patrol under a one-way, **boost belt** into a pit too wide for cruise, a small
@@ -68,15 +68,15 @@ in a browser to run; deployed live at clowncity.russelldangerr.com (main → Clo
      a tower of four wall-jump shafts on alternating sides, floors running opposite ways, floor
      gaps drop you back a floor. A gap must leave even a late jump's landing clear of the next
      shaft's wall, or the wall-jump sends you back. A trampoline on the ground floor teaches the
-     press; one on the top floor is the run-up. Going off the top grabs the hammer
-     (`Player.hauling`: too heavy to steer, he sails on); DOWN slams it straight down, and the
-     `strongman` entity grades ONLY the height he pressed from, against the top floor
-     (`Player.slamFrom`; `rollFrac` 0.25, `ringRise` 150): at the edge ~25% of the pole, pressing
-     late less, the top of a pumped bounce rings it, never pressing is a thud. The bell is a bonus,
-     not a lock: it pays out the gem above it. After any hit he stands by the plate: right is the
-     exit, left at the tower wall flings him back to the top floor with the hammer re-hung. The
-     map's `headroom` lets the camera rise above row 0 for the bounce. The camera rides the puck
-     (`Camera.focus`)).
+     press. The hammer hangs over the top floor; riding through grabs it (`Player.hauling`: too
+     heavy to steer or stop, DOWN does nothing, only a jump works). Then the top floor's trampoline
+     and off the edge: the tower wall and the pole (`Player.haulStop`) make a tunnel at any height,
+     so he always lands on the plate. The `strongman` entity grades his peak over the top floor
+     (`peakY`; `rollFrac` 0.15, `ringRise` 150): a roll ~33% of the pole, a jump ~64%, only a
+     pumped bounce rings. The bell is a bonus, not a lock: it pays out the gem above it. After any
+     hit he stands by the plate: right is the exit, left at the tower wall flings him back to the
+     top floor with the hammer re-hung. The map's `headroom` lets the camera rise above row 0. The
+     camera rides the puck (`Camera.focus`)).
   3. **The Duck River** (pond theme, 176 wide, left to right: water `w` is lethal; `ducks`
      streams float rubber ducks downstream that BOUNCE Poko (`duckBounce`, a press on landing
      pops to ~297px in the ducks' frame, unpressed ~143). Stream `gaps` are the rhythm and never
@@ -99,16 +99,29 @@ in a browser to run; deployed live at clowncity.russelldangerr.com (main → Clo
      not divide the 9.6s you take to lap a horse (2.4 did: same bob height every meeting). A loop
      gets a fixed frame in the HUD (`Game._drawLoopFrame`): posts at the screen edges plus a lap
      dial of Poko, the gate and the rings).
-  5. **The Big Drop** (midnight, 228 wide x 40 tall, the finale — jumps stepping down, a
+  5. **The Big Drop** (midnight, 300 wide x 60 tall — jumps stepping down, a
      checkpoint at each, no shortcut. Every pit shows what's in it from the jump (the view is ~8
      rows below Poko, 7.5 on the deck): a net with solid right under it, or water close under the
      ledge; never a floor to get stuck on. Lessons stack: J1 a net (`trampoline`), J2 a `trapeze`
      over water, J3 a kicker over a net, J4 a trapeze to a small island, then both at once: only a
      pumped bounce off a low net flies high and far enough to catch the big trapeze over the
-     water. Then the 16-tile curved ramp: drop / bowl /
-     45° lip → launch over a pit → tent on the mesa; unpressed it peaks ~2 tiles under the
-     mesa, a press anywhere on the ramp clears it. Passing over the tent's column at any
-     height counts as entering it, so an overshoot can't strand you).
+     water. Then the finale: a 36-tile curved ramp: drop / bowl / 45° lip → a 70-tile flight over the
+     water → tent on the mesa; unpressed he peaks ~1 tile under the mesa and hits its wall, a press
+     anywhere on the ramp clears it and flies him through the tent's mouth. Passing over the tent's
+     column at any height counts as entering it. The tent leads Backstage).
+  6. **Backstage** (backstage theme, 60 wide x 25 tall, the true finale; `bot: false`, see the
+     `backstage` check). One `lionact` entity (`LionAct`): a lion on a bouncy ball with a whip
+     (wind-up tell, then a lash), a tamer shouting orders (his bubble and the HUD line), a heavy
+     bowl, a lever, a cage on a chain, a crowd. Stages only go forward and dying keeps them:
+     0 stomp his head (jump over, DOWN drops on him) → 1 push the bowl to the mark (~20s, `pushSpeed`;
+     he chases up the ramps onto the ledges, so he can be lured away, and a stomp dazes him again.
+     When Poko dies he blinks, harmless, and heads back to the ring for `backOffTime`, so the spawn
+     ledge is never camped)
+     → 2 he now takes breaks to eat at the bowl and only feels a stomp while eating; tamer says hit
+     the lever → 3 the lever is stuck (a red herring: the chain works from stage 2) → stomp him
+     eating (`bowlDaze` 10s), ride a ramp up, jump to the catwalk, turn back, jump into the chain.
+     The chain only lets go when he's dazed at his bowl: cage falls, crowd cheers, job offer as
+     assistant manager, `Game.recordLevelDone()`, level complete, win screen.
   Ramps are a map's `ramps` list of Hermite points `[tileX, tileY, slope]`
   (`Level.rampY/rampSlope/rampAt`); their cells stay `0` in the grid but count as solid in
   `solidGrid` (edge drawing, the bot). Materials (`solid`, `treadmill`, `boost`, `deck`,
@@ -121,9 +134,10 @@ in a browser to run; deployed live at clowncity.russelldangerr.com (main → Clo
 - `js/entities.js` — `MovingPlatform`, `OneWayPlatform`, `PatrolEnemy`, `CarouselHorse` (one-way top that
   carries + lifts its rider), `DuckStream` (one entity, many bouncy rafts: `getSolidRects`),
   `TinDuck` (`getTargetRect`/`knock`, hit in `Player.checkHazards`), `Strongman` (hammer, lever,
-  puck, bell as one state machine), `Trampoline` (elastic one-way: gives back `trampReturn` 0.9 of the
+  puck, bell as one state machine), `LionAct` (the Backstage finale as one machine), `Trampoline` (elastic one-way: gives back `trampReturn` 0.9 of the
   height fallen, `trampPump` 1.25 with a press as you land), `Trapeze` (a real pendulum that hangs still until caught: his
-  velocity at the catch sets the swing, a press lets go with the bar's real velocity plus a pop; hanging on as
+  velocity at the catch sets the swing, holding left or right throws his weight like a rope swing (`push`,
+  `Input.steerHeld()`; a swipe holds for `swipePushTime`): in time it builds, against it it kills, a tile stops it; a press lets go with the bar's real velocity plus a pop; hanging on as
   `Player.swinging` is safe and keeps its energy), `OneWayPlatform`,
   `Entities.kill()`. Rect getters return the copy nearest Poko on a loop.
 - `js/game.js` — state machine (title/levelSelect/playing/levelComplete/paused/win/tentFinale),
@@ -145,7 +159,10 @@ in a browser to run; deployed live at clowncity.russelldangerr.com (main → Clo
   your current heading sprays; stomp from above also kills; side/pit contact is fatal.
 - DOWN (`Input.downPressed()`: arrow, S, deck ▼, swipe down) stops the wheel dead with a lethal
   confetti spray (`Player.parked`; a moving deck or duck still carries him). In the air it's a slam,
-  straight down. The next steer rolls him on; a jump while parked goes straight up.
+  straight down. The next steer rolls him on; a jump while parked goes straight up. It does nothing
+  on a belt (treadmill or boost; a slam onto one rolls on). On a slope it never stops him: his speed
+  goes downhill (`_tuckDownhill`), and a slam landing on a slope pays out the speed he had plus the
+  height fallen (`_slamOntoSlope`). It's ignored while holding the hammer.
 - New input sources go through `Input` virtual keys, not new game-logic branches. DOM UI
   that takes touches carries `data-ui`.
 

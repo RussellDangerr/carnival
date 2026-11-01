@@ -135,7 +135,7 @@ const Player = {
   slingSpeed: 0,          // speed the brake stored, paid back the new way (a slingshot turn)
   parked: false,          // pressed down: the wheel holds still until the next steer (a moving deck still carries him)
   slamming: false,        // pressed down in the air, not landed yet
-  slamFrom: null,         // holding the hammer: feet height when he pressed down (null = hasn't)
+  slamHeld: 0,            // speed the wheel had when a slam started: a slope landing gives it back
   swinging: null,         // the Trapeze he's hanging from
   flung: false,           // being thrown back up the tower: the Strongman flies him
   lipLoaded: false,      // a jump pressed on a kicker, waiting to fire at the lip
@@ -190,7 +190,8 @@ const Player = {
   checkpointX: 0,
   checkpointY: 0,
   finished: false,          // reached the goal: coasting to a stop, input ignored
-  hauling: false,           // holding the Strongman's hammer: too heavy to steer, only DOWN works (a slam)
+  hauling: false,           // holding the Strongman's hammer: too heavy to steer or stop, he can only jump
+  haulStop: Infinity,       // holding the hammer: the striker's pole stops him here, at any height
   trampDrop: 0,             // height of the fall a trampoline just answered (this frame only): a press pumps it
   airTop: 0,                // highest point (min y) since last on the ground: a landing's drop height is y − airTop
   hidden: false,            // swallowed by the tent (Big Drop finale): not drawn or updated
@@ -274,9 +275,10 @@ const Player = {
     this.dead = false;
     this.finished = false;
     this.hauling = false;
+    this.haulStop = Infinity;
     this.parked = false;
     this.slamming = false;
-    this.slamFrom = null;
+    this.slamHeld = 0;
     this.swinging = null;
     this.flung = false;
     this.airTop = y;
@@ -356,26 +358,24 @@ const Player = {
     this.setAnim('fall');
     if (Input.downPressed()) { bar.letGo(); this._stopDead(); }
     else if (Input.jumpBuffered()) bar.throwPlayer();
+    else bar.push(Input.steerHeld(), dt);
   },
 
-  // Holding the hammer: it's too heavy to steer, so he sails on until DOWN
-  // brings it down, straight from wherever he is. slamFrom remembers how high
-  // that was, which is what the Strongman grades.
+  // Holding the hammer: too heavy to steer or stop, so he rolls on for the edge
+  // and all he can do is jump. The striker's pole stops him at any height, so
+  // whatever he does he comes down on the plate. The Strongman grades his peak.
   _haul(dt) {
     this.wasGrounded = this.grounded;
     this.carry = 0;
-    if (Input.downPressed() && this.slamFrom === null) {
-      this.slamFrom = this.y + this.h;
-      this.vx = 0;
-      this.vy = Math.max(this.vy, this.slamSpeed);
-      this.squash = 1.3;
-      Audio.bounce();
-      this._downSpray();
-    }
+    if (this.grounded && !this.parked) this.vx = approach(this.vx, this.travelDir * this.runSpeed, this.accelRate * dt);
+    if (this.grounded) { this.coyoteTimer = this.coyoteTime; this.airTop = this.y; }
+    else this.coyoteTimer -= dt;
+    if (Input.jumpBuffered() && !this.parked && (this.grounded || this.coyoteTimer > 0)) this._doGroundJump();
     const grav = this.vy < 0 ? this.gravityUp : this.gravityDown;
     this.vy = Math.min(this.vy + grav * dt, this.maxFallSpeed);
     this.x += this.vx * dt;
     this.y += this.vy * dt;
+    if (this.x + this.w > this.haulStop) { this.x = this.haulStop - this.w; this.vx = 0; }
     this.resolveCollisions();
     if (!this.grounded) this.airTop = Math.min(this.airTop, this.y);
     this.lean += (0 - this.lean) * this.leanRate * dt;
@@ -461,8 +461,12 @@ const Player = {
 
     // ── Down: stop dead (the next steer rolls him on) ──
     if (this.slamming && this.grounded) this._slamLanded();
-    if (Input.downPressed()) this._stopDead();
-    else if (this.parked) {
+    const onBelt = this.grounded && (this.groundMaterial === 'treadmill' || this.groundMaterial === 'boost');
+    if (onBelt && this.parked) this._rollOn(this.travelDir);    // a belt won't let him stand on it
+    if (Input.downPressed()) {
+      if (this.grounded && this.onSlope) this._tuckDownhill();
+      else if (!onBelt) this._stopDead();
+    } else if (this.parked) {
       const steer = Input.swipeEdge() ||
         (Input.pressed('ArrowRight') || Input.pressed('KeyD') ? 1 : Input.pressed('ArrowLeft') || Input.pressed('KeyA') ? -1 : 0);
       if (steer) this._rollOn(steer);
@@ -1117,7 +1121,9 @@ const Player = {
       // landing in a transition, jumping into a ramp is never a bail. A hop that
       // lands where it took off gains nothing, and landing never takes speed away.
       const drop = bestTop - this.h - this.groundY;
-      if (!this.wasGrounded && drop > 0 && Math.sign(this.vx) === this.travelDir) {
+      if (this.slamming) {
+        this._slamOntoSlope(bestSlope, bestTop - this.h - this.airTop);
+      } else if (!this.wasGrounded && drop > 0 && Math.sign(this.vx) === this.travelDir) {
         const v = Math.sqrt(this.vx * this.vx + 2 * this.slopeGravity * drop);
         this.vx = this.travelDir * Math.min(v, this.speedLimit);
       }
@@ -1156,6 +1162,7 @@ const Player = {
   // Stop dead: all the wheel's speed goes into a spray of confetti. In the air
   // that's a slam, straight down from here.
   _stopDead() {
+    const held = Math.abs(this.vx);
     this.parked = true;
     this.vx = 0;
     this.runState = 'cruise';
@@ -1164,6 +1171,7 @@ const Player = {
     this.lipLoaded = false;
     this.squash = 1.3;
     if (!this.grounded) {
+      if (!this.slamming) this.slamHeld = held;
       this.slamming = true;
       this.vy = Math.max(this.vy, this.slamSpeed);
     }
@@ -1173,6 +1181,40 @@ const Player = {
       Audio.bounce();
       this._downSpray();
     }
+  },
+
+  // On a slope DOWN can't stop him: all his speed goes downhill instead.
+  _tuckDownhill() {
+    this._sendDownhill(Math.abs(this.vx));
+    this.squash = 1.3;
+    if (this._spinCooldown <= 0) {
+      this._spinCooldown = this.spinAttackCooldown;
+      Audio.bounce();
+      this._downSpray();
+    }
+  },
+
+  // A slam that lands on a slope isn't a stop: the speed he had plus the height
+  // he came down (vx² += 2·slopeGravity·fall, the slope rule) go downhill.
+  _slamOntoSlope(slope, fall) {
+    this._sendDownhill(Math.sqrt(this.slamHeld * this.slamHeld + 2 * this.slopeGravity * Math.max(0, fall)), slope);
+    this.slamming = false;
+    this.squash = 0.7;
+    Camera.shake(4);
+  },
+
+  _sendDownhill(speed, slope = this.surfaceSlope) {
+    const dir = Math.sign(slope) || this.travelDir;
+    this.parked = false;
+    this.travelDir = dir;
+    this.desiredDir = dir;
+    Input.runDir = dir;
+    this.vx = dir * Math.min(Math.max(speed, this.runSpeed), this.speedLimit);
+    this.runState = 'cruise';
+    this.rampT = 1;
+    this.turnRecover = false;
+    this.attackDir = 0;
+    this.lipLoaded = false;
   },
 
   _rollOn(dir) {

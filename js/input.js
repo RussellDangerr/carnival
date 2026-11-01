@@ -18,6 +18,9 @@ const Input = {
   _touches: {},
   swipeThreshold: 30,  // px of horizontal travel to register a swipe
   tapMaxMove: 14,      // px total movement under which a touch counts as a tap
+  swipePushTime: 0.4,  // s a swipe holds that way, where holding matters (the trapeze)
+  _swipePush: 0,
+  _swipePushTime: 0,
 
   init() {
     window.addEventListener('keydown', e => {
@@ -132,6 +135,7 @@ const Input = {
       this.buffer[code] -= dt;
       if (this.buffer[code] <= 0) delete this.buffer[code];
     }
+    if (this._swipePushTime > 0) this._swipePushTime -= dt;
     // Per-frame touch edges (runDir is sticky — do NOT clear it)
     this._jumpDown = false;
     this._tapped = false;
@@ -167,6 +171,14 @@ const Input = {
   // Down: arrow, S, the deck's button or a downward swipe.
   downPressed() {
     return this._swipeDown || this.pressed('ArrowDown') || this.pressed('KeyS');
+  },
+
+  // Which way he's holding: -1, 0 or +1 (a swipe counts for a moment).
+  steerHeld() {
+    if (this._swipeEdge) { this._swipePush = this._swipeEdge; this._swipePushTime = this.swipePushTime; }
+    const right = this.held('ArrowRight') || this.held('KeyD'), left = this.held('ArrowLeft') || this.held('KeyA');
+    if (right !== left) return right ? 1 : -1;
+    return this._swipePushTime > 0 ? this._swipePush : 0;
   },
 
   consumeJump() {

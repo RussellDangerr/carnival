@@ -66,7 +66,7 @@
         : { kind: 'jump', why: 'wall' };
     }
     st.cling = 0;
-    if (Player.hauling) return Player.vy >= 0 && Player.slamFrom === null ? { kind: 'down', why: 'slam' } : null;
+    if (Player.hauling && (!Player.grounded || Player.parked)) return null;
     // Let go on the way up the forward swing.
     if (Player.swinging) return Player.swinging.barSpeed > 150 && Player.swinging.angle > 0.15 ? { kind: 'jump', why: 'trapeze' } : null;
     if (!Player.grounded) return null;
