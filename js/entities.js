@@ -1014,7 +1014,8 @@ class Trampoline {
 // lever that doesn't work and a cage on a chain. The stages only ever go forward,
 // and dying keeps them:
 //   0 stun    bounce on his head once: dazed
-//   1 push    roll the heavy bowl to the mark in the middle of the ring (~20s)
+//   1 push    roll the heavy bowl to the mark in the middle of the ring (~20s). He
+//             chases up the ramps, so he can be lured away; a stomp buys more time
 //   2 lever   from now on he takes breaks to eat, and only feels a stomp while eating
 //   3 chain   the lever is stuck! Ride a ramp up and hit the chain
 //   4 caged   the cage comes down on him, the crowd cheers, the job offer.
@@ -1034,6 +1035,8 @@ class LionAct {
     this.hops = [280, 280, 400];  // bounce speeds in turn: low enough that a jump clears his head; every third is big
     this.hop = 0;
     this.chaseSpeed = 120;
+    this.backOffTime = 2.5;       // s after Poko respawns that he's harmless and heading home
+    this.backOff = 0;
     this.state = 'chase';         // chase | toBowl | eating | dazed | caged
     this.x = (x0 + x1) / 2 + 200;
     this.y = floorY - this.ballR;
@@ -1109,6 +1112,8 @@ class LionAct {
     this.chainShake = Math.max(0, this.chainShake - dt * 2);
     if (this.chainTimer > 0) this.chainTimer -= dt;
     if (this.stompLock > 0) this.stompLock -= dt;
+    if (Player.dead) this.backOff = this.backOffTime;
+    else if (this.backOff > 0) this.backOff -= dt;
     this._updateBowl(dt);
     this._updateLion(dt);
     if (this.stage < 4) {
@@ -1196,6 +1201,15 @@ class LionAct {
       }
       return;
     }
+    // Poko just died: back to the middle, so the ramp he respawns on is never camped.
+    if (this.backOff > 0) {
+      const home = this.targetX - this.x;
+      this.vx = Math.abs(home) < 8 ? 0 : Math.sign(home) * 240;
+      if (this.vx) this.face = Math.sign(this.vx);
+      this.whip = 'idle';
+      this._fall(dt, null);
+      return;
+    }
     // Chase: he drifts after Poko, hop by hop, and lashes when he's in range.
     const dx = Player.x + Player.w / 2 - this.x;
     if (Math.abs(dx) > 24) this.face = Math.sign(dx);
@@ -1212,12 +1226,23 @@ class LionAct {
     }
   }
 
+  // What his ball rolls on: the ring's floor, the ramps and the ledges at their tops.
+  _groundAt(x) {
+    const ramp = Level.rampAt(x);
+    if (ramp) return Level.rampY(ramp, x);
+    const T = Level.tileSize, col = Math.floor(x / T);
+    let row = Math.round(this.floorY / T);
+    while (Level._isSolid(row - 1, col)) row--;
+    return row * T;
+  }
+
   // hop: the speed to bounce at (0 = settle on the floor, null = his next in turn).
   _fall(dt, hop) {
     this.vy += this.gravity * dt;
     this.y += this.vy * dt;
-    this.x = Math.max(this.x0 + this.ballR, Math.min(this.x1 - this.ballR, this.x + this.vx * dt));
-    const rest = this.floorY - this.ballR;
+    const wall = Level.tileSize + this.ballR;
+    this.x = Math.max(wall, Math.min(Level.levelWidth - wall, this.x + this.vx * dt));
+    const rest = this._groundAt(this.x) - this.ballR;
     if (this.y >= rest) {
       this.y = rest;
       if (hop === 0) { this.vy = 0; return; }
@@ -1288,7 +1313,7 @@ class LionAct {
     }
     const s = Player.hazardShrink;
     const body = { x: Player.x + s, y: Player.y + s, w: Player.w - s * 2, h: Player.h - s * 2 };
-    if ((this.state === 'chase' || this.state === 'toBowl') && aabb(body, r) && this.stompLock <= 0) { Player.die(); return; }
+    if ((this.state === 'chase' || this.state === 'toBowl') && aabb(body, r) && this.stompLock <= 0 && this.backOff <= 0) { Player.die(); return; }
     const lash = this.whipRect;
     if (lash && aabb(body, lash)) Player.die();
   }
@@ -1301,6 +1326,8 @@ class LionAct {
       this._daze(this.firstDaze);
       this.stage = 1;
       this._say('Now push his bowl onto the mark in the middle!', 'push');
+    } else if (this.stage === 1 && this.state === 'chase') {
+      this._daze(this.firstDaze);       // buys time to push, as often as he can land it
     } else if (this.stage >= 2 && this.state !== 'dazed') {
       this._nag('He only feels it while he\'s eating!');
     }
@@ -1520,6 +1547,7 @@ class LionAct {
 
   _drawLion(ctx) {
     const x = this.x, y = this.y, r = this.ballR, f = this.face;
+    ctx.globalAlpha = this.backOff > 0 && Math.sin(this.t * 24) > 0 ? 0.5 : 1;   // the blink: harmless for now
     const spin = this.x * 0.05;
     // Ball: striped.
     ctx.save();
@@ -1562,6 +1590,7 @@ class LionAct {
     }
     // Whip.
     if (this.state === 'chase' || this.state === 'toBowl') this._drawWhip(ctx, x, by - this.bodyH / 2, f);
+    ctx.globalAlpha = 1;
   }
 
   _drawWhip(ctx, x, y, f) {

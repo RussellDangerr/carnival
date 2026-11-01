@@ -496,7 +496,7 @@ const Level = {
       bot: false,                    // the pit-jumping bot can't fight a lion: see the backstage check
       ramps: [
         { points: [[6, 13, 0], [10.5, 17.5, 1.4], [15, 22, 0]] },
-        { points: [[44, 22, 0], [48.5, 17.5, -1.4], [53, 13, 0]] },
+        { points: [[45, 22, 0], [49.5, 17.5, -1.4], [54, 13, 0]] },
       ],
       entities: [
         // Catwalks over the ramps' ledges: ride a ramp up, jump, turn back along one.
@@ -504,7 +504,7 @@ const Level = {
         { type: 'oneway', x: 35 * 32, y: 11 * 32, w: 24 * 32 },
         { type: 'lionact', floorY: 22 * 32, x0: 16 * 32, x1: 43 * 32, targetX: 30 * 32, bowlX: 20 * 32, leverX: 39 * 32, tamerX: 41 * 32, cageTopY: 270 },
       ],
-      // 60 wide x 25 tall: the ring (cols 15-44) between two ramps up to ledges (row 13).
+      // 60 wide x 25 tall: the ring (cols 15-45) between two ramps up to ledges (row 13).
       // Over each ledge a catwalk (row 11) runs in toward the chain over the ring's centre.
       data: [
         '111111111111111111111111111111111111111111111111111111111111',

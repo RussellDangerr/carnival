@@ -113,7 +113,10 @@ in a browser to run; deployed live at clowncity.russelldangerr.com (main → Clo
      `backstage` check). One `lionact` entity (`LionAct`): a lion on a bouncy ball with a whip
      (wind-up tell, then a lash), a tamer shouting orders (his bubble and the HUD line), a heavy
      bowl, a lever, a cage on a chain, a crowd. Stages only go forward and dying keeps them:
-     0 stomp his head (jump over, DOWN drops on him) → 1 push the bowl to the mark (~20s, `pushSpeed`)
+     0 stomp his head (jump over, DOWN drops on him) → 1 push the bowl to the mark (~20s, `pushSpeed`;
+     he chases up the ramps onto the ledges, so he can be lured away, and a stomp dazes him again.
+     When Poko dies he blinks, harmless, and heads back to the ring for `backOffTime`, so the spawn
+     ledge is never camped)
      → 2 he now takes breaks to eat at the bowl and only feels a stomp while eating; tamer says hit
      the lever → 3 the lever is stuck (a red herring: the chain works from stage 2) → stomp him
      eating (`bowlDaze` 10s), ride a ramp up, jump to the catwalk, turn back, jump into the chain.

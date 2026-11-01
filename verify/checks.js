@@ -878,15 +878,18 @@
       for (; t < 2 && !Player.grounded; t += Engine.fixedDt) step(Engine.fixedDt);
       assert(Player.grounded && Math.abs(Player.x - x) < 8, `a slam should drop straight down (drifted ${(Player.x - x).toFixed(1)}px)`);
 
-      // The confetti kills what's beside him.
-      play(0); cleanInput();
-      const patrol = Entities.list.find(e => e instanceof PatrolEnemy);
-      Entities.list = Entities.list.filter(e => e === patrol);
-      const r = patrol.getHazardRect();
-      Player.spawn(r.x - 70, r.y + r.h - Player.h, 0.01); Player.respawning = false;
-      step(0.05);
-      Input.tapKey('ArrowDown');
-      for (let f = 0; f < 60 && !patrol.dead; f++) step(Engine.fixedDt);
+      // The confetti kills what's beside him. It's random, so give it a few sprays.
+      let patrol;
+      for (let tries = 0; tries < 3 && !(patrol && patrol.dead); tries++) {
+        play(0); cleanInput();
+        patrol = Entities.list.find(e => e instanceof PatrolEnemy);
+        Entities.list = Entities.list.filter(e => e === patrol);
+        const r = patrol.getHazardRect();
+        Player.spawn(r.x - 70, r.y + r.h - Player.h, 0.01); Player.respawning = false;
+        step(0.05);
+        Input.tapKey('ArrowDown');
+        for (let f = 0; f < 60 && !patrol.dead; f++) step(Engine.fixedDt);
+      }
       assert(patrol.dead && !Player.dead, `the down spray should kill a patrol beside him (killed ${patrol.dead}, Poko dead ${Player.dead})`);
 
       // A duck carries a stopped Poko; so does the deck.
@@ -1230,12 +1233,46 @@
       for (let f = 0; f < 60 && act.stompLock <= 0 && !Player.dead; f++) step(Engine.fixedDt);
       assert(act.state !== 'dazed', `a stomp away from his bowl shouldn't daze him (${act.state})`);
 
-      // 3) Dying keeps the stage.
+      // 2b) While the bowl is being pushed a stomp buys more time, over and over, and he
+      //     chases all the way up a ramp, so he can be lured off the bowl. Both ramps meet
+      //     their ledges with no notch.
+      act = start();
+      act.stage = 1;
+      for (let n = 0; n < 2; n++) {
+        act.state = 'chase'; act.stompLock = 0; act.whip = 'idle'; act.whipT = 1e6;
+        Player.spawn(act.x - 7, act.headY - 60, 0.01); Player.respawning = false;
+        Object.assign(Player, { vx: 0, vy: 100, parked: true });
+        for (let f = 0; f < 60 && act.state !== 'dazed' && !Player.dead; f++) step(Engine.fixedDt);
+        assert(act.state === 'dazed' && act.stage === 1 && !Player.dead, `a stomp while pushing should daze him (${act.state}, stage ${act.stage}, dead ${Player.dead})`);
+      }
+      for (const [spot, ledgeX] of [[2.5, 5 * T], [57, 54 * T + 32]]) {
+        act = start();
+        act.whipT = 1e6;
+        Player.spawn(spot * T, 12 * T, 0.01); Player.respawning = false;
+        Player.parked = true;
+        let reached = false;
+        for (let f = 0; f < 120 * 12 && !reached; f++) {
+          step(Engine.fixedDt);
+          reached = spot < 30 ? act.x <= ledgeX : act.x >= ledgeX;
+        }
+        assert(reached && act.y < 13 * T, `he should chase up to the ledge at col ${spot} (x ${(act.x / T).toFixed(1)}, y ${(act.y / T).toFixed(1)})`);
+      }
+      const rampEnds = Level.ramps.map(r => [r.x0 / T, r.x1 / T]);
+      assert(rampEnds[0][0] === 6 && rampEnds[1][1] === 54, `each ramp should meet its ledge (${JSON.stringify(rampEnds)})`);
+
+      // 3) Dying keeps the stage, and he won't camp the spawn: with him right on the
+      //    ledge, Poko survives the respawn and he heads back to the ring.
       act = start();
       act.stage = 2; act.placed = true; act.bowl.x = act.targetX - act.bowl.w / 2;
+      act.x = 4 * T; act.y = 13 * T - act.ballR; act.timer = 99;
+      Player.spawn(4 * T, 12 * T, 0.01); Player.respawning = false;
       Player.die();
       for (let f = 0; f < 120 * 3 && Player.dead; f++) step(Engine.fixedDt);
       assert(act.stage === 2 && act.placed && !Player.dead, `dying should keep the stage (${act.stage})`);
+      const deaths0 = Player.deathCount;
+      step(1.5);
+      assert(Player.deathCount === deaths0 && !Player.dead, 'he should not kill Poko right after a respawn');
+      assert(act.x > 8 * T, `he should head back to the ring (col ${(act.x / T).toFixed(1)})`);
 
       // 4) Full runs from spawn.
       const run = (react, useLever) => {
